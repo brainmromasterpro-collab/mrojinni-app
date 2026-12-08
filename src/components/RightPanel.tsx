@@ -14,9 +14,9 @@ interface RightPanelProps {
 // como para otras IAs que en el futuro coordinen/orquesten varios streams y necesiten saber, sin
 // adivinar, qué hace cada uno. Un tipo no listado (generico/compras/general) usa el panel legacy
 // (agentes derivados de jobs) más una explicación genérica del stream libre.
-interface AgenteConfig { key: string; label: string; desc: string; }
+export interface AgenteConfig { key: string; label: string; desc: string; }
 interface InventarioEtapa { titulo: string; items: string[]; undo?: boolean; }
-interface TipoConfig {
+export interface TipoConfig {
   label: string;
   queHago: string;
   agentes: AgenteConfig[];
@@ -25,7 +25,7 @@ interface TipoConfig {
   inventario?: { entradas: { icon: string; label: string }[]; etapas: InventarioEtapa[]; };
 }
 const _LINK = '\u{1F517}', _GLOBE = '\u{1F310}', _MAIL = '✉', _CHAT = '\u{1F4AC}', _DB = '\u{1F5C4}';
-const TIPO_CONFIG: Record<string, TipoConfig> = {
+export const TIPO_CONFIG: Record<string, TipoConfig> = {
   correo: {
     label: 'Correo',
     queHago: 'Lee los correos entrantes de Gmail buscando solicitudes de cotización (RFQ). Cuando detecta una, busca los productos pedidos, cotiza contra proveedores y crea la oportunidad en 1CRM — o te avisa qué falta si el correo viene incompleto.',

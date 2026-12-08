@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
-import { RefreshCw, LogOut, X } from 'lucide-react';
+import { RefreshCw, LogOut, X, LayoutGrid, MessageSquare } from 'lucide-react';
+import type { HomeView } from '../lib/homeView';
 import NotificationBell from './NotificationBell';
 import { supabase } from '../lib/supabase';
 
@@ -24,9 +25,14 @@ interface TopBarProps {
   onRenameStream: (id: string, nombre: string) => void;
   onReorderStreams: (from: number, to: number) => void;
   equipo?: boolean;
+  /** Panel de Accesos rápidos o conversación; la que elijas puede ser tu inicio */
+  vista?: HomeView;
+  vistaInicio?: HomeView;
+  onCambiarVista?: (v: HomeView) => void;
+  onFijarVistaInicio?: () => void;
 }
 
-export default function TopBar({ streams, activeStreamId, onSelectStream, onCreateStream, onDeleteStream, onRenameStream, onReorderStreams, equipo = true }: TopBarProps) {
+export default function TopBar({ streams, activeStreamId, onSelectStream, onCreateStream, onDeleteStream, onRenameStream, onReorderStreams, equipo = true, vista, vistaInicio, onCambiarVista, onFijarVistaInicio }: TopBarProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [showTypeMenu, setShowTypeMenu] = useState(false);
@@ -52,8 +58,30 @@ export default function TopBar({ streams, activeStreamId, onSelectStream, onCrea
     <header className="h-topbar bg-brain-dark flex items-center gap-2 px-4 border-b border-brain-border-dark flex-shrink-0">
       <span className="text-white text-[13px] font-semibold tracking-wide mr-3 opacity-90 flex items-center gap-1.5">
         <img src="/genie.png" alt="" className="w-[22px] h-[22px] object-contain" />
-        MyGenie
+        <span className="hidden sm:inline">MyGenie</span>
       </span>
+
+      {vista && onCambiarVista && (
+        <div className="flex items-center gap-2 mr-1 shrink-0">
+          <div role="tablist" aria-label="Vista" className="h-8 p-0.5 rounded-full flex items-center border border-brain-border-dark bg-brain-card/60">
+            {(['panel', 'chat'] as HomeView[]).map((v) => (
+              <button key={v} role="tab" aria-selected={vista === v} onClick={() => onCambiarVista(v)}
+                aria-label={v === 'panel' ? 'Panel' : 'Conversación'}
+                className={`h-7 px-2.5 sm:px-3 rounded-full flex items-center gap-1.5 text-[11px] whitespace-nowrap transition-colors ${vista === v ? 'bg-brain-accent text-white font-medium' : 'text-[#999] hover:text-white'}`}>
+                {v === 'panel' ? <LayoutGrid className="w-3.5 h-3.5 sm:hidden" /> : <MessageSquare className="w-3.5 h-3.5 sm:hidden" />}
+                <span className="hidden sm:inline">{v === 'panel' ? 'Panel' : 'Conversación'}</span>
+              </button>
+            ))}
+          </div>
+          {vista !== vistaInicio ? (
+            <button onClick={onFijarVistaInicio} className="text-[11px] text-brain-accent hover:text-white transition-colors whitespace-nowrap">
+              Abrir siempre así
+            </button>
+          ) : (
+            <span className="hidden lg:inline text-[11px] text-[#666] whitespace-nowrap">Tu vista de inicio</span>
+          )}
+        </div>
+      )}
 
       {streams.map((s, i) => (
         <div

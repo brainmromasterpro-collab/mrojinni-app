@@ -12,6 +12,8 @@ import DashboardPanel from './components/DashboardPanel';
 import ActivityLogPanel from './components/ActivityLogPanel';
 import LoginPage from './components/LoginPage';
 import ShareModal from './components/ShareModal';
+import ProcessLauncher, { type Arranque } from './components/launcher/ProcessLauncher';
+import { getHomeView, setHomeView, type HomeView } from './lib/homeView';
 import { supabase } from './lib/supabase';
 import { loadMessages, persistMessages, loadMessagesFromCache, saveMessagesToCache, clearMessagesCache, deleteStreamMessages } from './lib/storage';
 import { estadoWorkers, despertarWorkers } from './lib/wake';
@@ -189,6 +191,9 @@ function AppContent({ equipo, streamIdsPermitidos }: { equipo: boolean; streamId
   const recentSearchesRef = useRef<Map<string, number>>(new Map());
   const [bulkRfqIds, setBulkRfqIds] = useState<Set<string>>(new Set());
   const [sharingStreamId, setSharingStreamId] = useState<string | null>(null);
+  // Vista de inicio: panel de Accesos rápidos (por defecto) o conversación. Un link compartido abre la conversación.
+  const [vista, setVista] = useState<HomeView>(() => (shareParam ? 'chat' : getHomeView()));
+  const [vistaInicio, setVistaInicio] = useState<HomeView>(getHomeView);
 
   // Cargar los streams desde Supabase en el mount. El MAIN (demoStreams[0]) SIEMPRE está y va
   // primero, aunque RLS no lo devuelva para este usuario; los demás (creados por el usuario) van
@@ -1659,6 +1664,45 @@ function AppContent({ equipo, streamIdsPermitidos }: { equipo: boolean; streamId
     }
   }, [activeStreamId, handleSendMessage]);
 
+  // Accesos rápidos: arrancar un proceso = lo mismo que escribir/subir en el chat de ese stream.
+  // Se cambia al stream y, ya con él activo, se manda por handleSendMessage / handleFileUploaded.
+  const arranquePendienteRef = useRef<{ streamId: string; arranque: Arranque } | null>(null);
+  const correrArranque = useCallback((a: Arranque) => {
+    if (a.kind === 'text') { handleSendMessage(a.text); return; }
+    if (activeStream?.tipo === 'rfq' && a.files.length > 1) { handleFileUploaded(a.files, a.note, a.intent); return; }
+    a.files.forEach((f, i) => handleFileUploaded(f, i === 0 ? a.note : undefined, a.intent));
+  }, [handleSendMessage, handleFileUploaded, activeStream?.tipo]);
+  useEffect(() => {
+    const p = arranquePendienteRef.current;
+    if (p && p.streamId === activeStreamId) { arranquePendienteRef.current = null; correrArranque(p.arranque); }
+  }, [activeStreamId, correrArranque]);
+  function handleLaunch(streamId: string, arranque: Arranque) {
+    if (streamId === activeStreamId) { correrArranque(arranque); return; }
+    arranquePendienteRef.current = { streamId, arranque };
+    setActiveStreamId(streamId);
+  }
+  // Lo que se le pide a Genie desde la caja va a la conversación general (el stream principal).
+  function handleAskGenie(text: string) {
+    const general = streams.find((s) => s.id === MAIN_STREAM.id) || streams.find((s) => s.tipo === 'generico' || s.tipo === 'general');
+    setVista('chat');
+    setActiveNav('chat');
+    if (!text || !general) { if (general) setActiveStreamId(general.id); return; }
+    handleLaunch(general.id, { kind: 'text', text });
+  }
+  function handleOpenChat(streamId: string) {
+    setActiveStreamId(streamId);
+    setActiveNav('chat');
+    setVista('chat');
+  }
+  function cambiarVista(v: HomeView) {
+    setVista(v);
+    setActiveNav('chat');
+  }
+  function fijarVistaInicio() {
+    setHomeView(vista);
+    setVistaInicio(vista);
+  }
+
   function startImagenPolling(rfqId: string) {
     if (imagenPollingRef.current) {
       clearInterval(imagenPollingRef.current);
@@ -2051,6 +2095,7 @@ function AppContent({ equipo, streamIdsPermitidos }: { equipo: boolean; streamId
   function handleSelectStream(id: string) {
     setActiveStreamId(id);
     setActiveNav('chat');
+    setVista('chat');
   }
 
   function handleReorderStreams(from: number, to: number) {
@@ -2072,6 +2117,7 @@ function AppContent({ equipo, streamIdsPermitidos }: { equipo: boolean; streamId
       generico: 'Genérica', correo: 'Correo', whatsapp: 'WhatsApp',
       busquedas: 'Búsquedas', publicacion: 'Publicación', cotizacion: 'Cotización',
       ordenes: 'Sales Order', compras: 'Compras',
+      rfq: 'RFQ', pagos: 'Pagos', catalogo: 'Catálogo',
     };
     // user_id real (auth) para que pase RLS y el backend lea el tipo; fallback al de un stream ya cargado.
     let uid = streams.find((s) => s.user_id && s.user_id !== 'demo')?.user_id || 'demo';
@@ -2112,6 +2158,9 @@ function AppContent({ equipo, streamIdsPermitidos }: { equipo: boolean; streamId
     });
   }
 
+  // El panel es una vista enfocada: sin menú lateral ni panel derecho.
+  const enPanel = vista === 'panel' && activeNav === 'chat';
+
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden">
       <TopBar
@@ -2123,6 +2172,10 @@ function AppContent({ equipo, streamIdsPermitidos }: { equipo: boolean; streamId
         onRenameStream={handleRenameStream}
         onReorderStreams={handleReorderStreams}
         equipo={equipo}
+        vista={vista}
+        vistaInicio={vistaInicio}
+        onCambiarVista={cambiarVista}
+        onFijarVistaInicio={fijarVistaInicio}
       />
       {sharingStreamId && equipo && (
         <ShareModal
@@ -2132,8 +2185,19 @@ function AppContent({ equipo, streamIdsPermitidos }: { equipo: boolean; streamId
         />
       )}
       <div className="flex flex-1 min-h-0">
-        <Sidebar activeNav={activeNav} onNavSelect={handleNavSelect} streams={streams} activeStreamId={activeStreamId} onSelectStream={handleSelectStream} equipo={equipo} />
-        {activeNav === 'dashboard' ? (
+        {!enPanel && <Sidebar activeNav={activeNav} onNavSelect={handleNavSelect} streams={streams} activeStreamId={activeStreamId} onSelectStream={handleSelectStream} equipo={equipo} />}
+        {enPanel ? (
+          <ProcessLauncher
+            streams={streams}
+            equipo={equipo}
+            activeStreamId={activeStreamId}
+            messages={streamMessages}
+            onLaunch={handleLaunch}
+            onAskGenie={handleAskGenie}
+            onOpenChat={handleOpenChat}
+            onCreateStream={handleCreateStream}
+          />
+        ) : activeNav === 'dashboard' ? (
           <DashboardPanel />
         ) : activeNav === 'activity' ? (
           <ActivityLogPanel equipo={equipo} />
@@ -2163,7 +2227,7 @@ function AppContent({ equipo, streamIdsPermitidos }: { equipo: boolean; streamId
             onShareStream={equipo && activeStreamId ? () => setSharingStreamId(activeStreamId) : undefined}
           />
         )}
-        {!['dashboard', 'activity', 'connectors', 'agentes', 'infra'].includes(activeNav) && (
+        {!enPanel && !['dashboard', 'activity', 'connectors', 'agentes', 'infra'].includes(activeNav) && (
           <RightPanel visible={true} streamId={activeStreamId} tipo={activeStream?.tipo} />
         )}
       </div>

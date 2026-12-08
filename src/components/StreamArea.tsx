@@ -5,6 +5,7 @@ import type { Message, Stream } from '../lib/types';
 import FileUploadCard from './FileUploadCard';
 import BulkWidget from './BulkWidget';
 import { supabase } from '../lib/supabase';
+import { subirArchivoStream, esPdf, esDocumentoOffice } from '../lib/streamSend';
 
 // Extrae el JSON que sigue a un marcador (ej. "[OPORTUNIDADES]{...}"), respetando llaves anidadas.
 function extractMarkerJson(text: string, marker: string): { json: any; raw: string } | null {
@@ -365,19 +366,6 @@ export default function StreamArea({ stream, messages, bulkRfqIds, onActiveBulkI
     });
   }
 
-  function sanitizeFilename(name: string): string {
-    const ext = name.includes('.') ? '.' + name.split('.').pop()!.toLowerCase() : '';
-    const base = name.replace(/\.[^.]+$/, '');
-    const normalized = base.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const clean = normalized
-      .replace(/\s+/g, '_')
-      .replace(/[^a-zA-Z0-9_\-]/g, '')
-      .replace(/_+/g, '_')
-      .replace(/^_|_$/g, '')
-      .slice(0, 60);
-    return (clean || `file_${Date.now()}`) + ext;
-  }
-
   // Enruta lo seleccionado (drop/paste/picker): una imagen abre el modal de elección
   // (publicar al catálogo vs buscar RFQ); los documentos van directo a handleFilesSelected.
   // EXCEPCIÓN: en 'compras', 'rfq' y 'pagos' una imagen NUNCA es "publicar catálogo" ni "buscar
@@ -421,45 +409,13 @@ export default function StreamArea({ stream, messages, bulkRfqIds, onActiveBulkI
     const rfqBatch: { name: string; type: string; size: number; url: string }[] = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const safeName = sanitizeFilename(file.name);
       const isImage = file.type.startsWith('image/');
-      const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
-      const isDocument = /\.(docx?|xlsx?)$/i.test(file.name) || /word|spreadsheet|excel/i.test(file.type);
-      const bucket = isImage ? 'product-images' : 'rfq-files';
-      const path = `${stream.id}/${Date.now()}-${safeName}`;
+      const isPdf = esPdf(file);
+      const isDocument = esDocumentoOffice(file);
 
       if (isDocument) setPendingFileUploading(true);
 
-      let url = '';
-
-      // Try primary bucket
-      const { data, error } = await supabase.storage
-        .from(bucket)
-        .upload(path, file);
-
-      if (!error && data) {
-        const { data: urlData } = supabase.storage
-          .from(bucket)
-          .getPublicUrl(data.path);
-        url = urlData.publicUrl;
-      } else {
-        console.error(`[upload] Primary upload failed (${bucket}):`, error?.message);
-        // Retry with rfq-files bucket as fallback
-        const fallbackPath = `${stream.id}/${Date.now()}-${safeName}`;
-        const { data: fbData, error: fbError } = await supabase.storage
-          .from('rfq-files')
-          .upload(fallbackPath, file);
-        if (!fbError && fbData) {
-          const { data: fbUrl } = supabase.storage
-            .from('rfq-files')
-            .getPublicUrl(fbData.path);
-          url = fbUrl.publicUrl;
-        } else {
-          console.error('[upload] Fallback also failed:', fbError?.message);
-        }
-      }
-
-      const fileObj = { name: file.name, type: file.type, size: file.size, url: url || URL.createObjectURL(file) };
+      const fileObj = await subirArchivoStream(stream.id, file);
 
       if (esRfq && (isImage || isPdf)) {
         rfqBatch.push(fileObj);
