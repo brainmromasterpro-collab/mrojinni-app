@@ -2176,6 +2176,7 @@ function AppContent({ equipo, streamIdsPermitidos }: { equipo: boolean; streamId
         vistaInicio={vistaInicio}
         onCambiarVista={cambiarVista}
         onFijarVistaInicio={fijarVistaInicio}
+        enPanel={enPanel}
       />
       {sharingStreamId && equipo && (
         <ShareModal

@@ -30,9 +30,11 @@ interface TopBarProps {
   vistaInicio?: HomeView;
   onCambiarVista?: (v: HomeView) => void;
   onFijarVistaInicio?: () => void;
+  /** En el panel los streams ya son botones: la barra no repite pestañas */
+  enPanel?: boolean;
 }
 
-export default function TopBar({ streams, activeStreamId, onSelectStream, onCreateStream, onDeleteStream, onRenameStream, onReorderStreams, equipo = true, vista, vistaInicio, onCambiarVista, onFijarVistaInicio }: TopBarProps) {
+export default function TopBar({ streams, activeStreamId, onSelectStream, onCreateStream, onDeleteStream, onRenameStream, onReorderStreams, equipo = true, vista, vistaInicio, onCambiarVista, onFijarVistaInicio, enPanel = false }: TopBarProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [showTypeMenu, setShowTypeMenu] = useState(false);
@@ -77,13 +79,11 @@ export default function TopBar({ streams, activeStreamId, onSelectStream, onCrea
             <button onClick={onFijarVistaInicio} className="text-[11px] text-brain-accent hover:text-white transition-colors whitespace-nowrap">
               Abrir siempre así
             </button>
-          ) : (
-            <span className="hidden lg:inline text-[11px] text-[#666] whitespace-nowrap">Tu vista de inicio</span>
-          )}
+          ) : null}
         </div>
       )}
 
-      {streams.map((s, i) => (
+      {!enPanel && streams.map((s, i) => (
         <div
           key={s.id}
           draggable={editingId !== s.id}
@@ -138,7 +138,7 @@ export default function TopBar({ streams, activeStreamId, onSelectStream, onCrea
         </div>
       ))}
 
-      {equipo && (
+      {equipo && !enPanel && (
         <div className="relative">
           <button
             onClick={() => setShowTypeMenu((v) => !v)}
@@ -169,10 +169,10 @@ export default function TopBar({ streams, activeStreamId, onSelectStream, onCrea
 
       <div className="ml-auto flex items-center gap-2">
         <NotificationBell />
-        <button className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] rounded-md bg-brain-card text-brain-accent border border-brain-accent/30 hover:border-brain-accent/60 transition-colors whitespace-nowrap">
+        {!enPanel && <button className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] rounded-md bg-brain-card text-brain-accent border border-brain-accent/30 hover:border-brain-accent/60 transition-colors whitespace-nowrap">
           <RefreshCw className="w-3 h-3" />
           Connect streams
-        </button>
+        </button>}
         <button
           onClick={() => supabase.auth.signOut()}
           className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] rounded-md bg-brain-card text-[#666] border border-brain-border-dark hover:text-[#aaa] transition-colors"
