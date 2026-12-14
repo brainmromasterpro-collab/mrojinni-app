@@ -645,6 +645,50 @@ export default function StreamArea({ stream, messages, bulkRfqIds, onActiveBulkI
               const t = (m.contenido as any)?.text;
               return typeof t === 'string' && t.includes(marker);
             });
+
+            // Suprimir [DECISION] de publicación duplicado: si ya hay un mensaje anterior con el
+            // mismo [DECISION] pendiente (sin un mensaje de usuario intermedio que lo resuelva),
+            // no renderizar la tarjeta de decisión de nuevo — evita la tarjeta doble cuando el
+            // usuario hace una pregunta sin haber respondido Sí/No.
+            const msgText = (msg.contenido as any)?.text || '';
+            if (msg.rol === 'assistant' && msgText.includes('[DECISION:')) {
+              const decisionInMsg = msgText.match(/\[DECISION:\s*(.+?)\]/s)?.[1]?.trim();
+              if (decisionInMsg) {
+                const prevMsgs = messages.slice(0, msgIdx);
+                // Buscar el índice del mensaje anterior más reciente con el mismo [DECISION]
+                const prevDecisionIdx = [...prevMsgs].reverse().findIndex((m) => {
+                  const t = (m.contenido as any)?.text || '';
+                  const d = t.match(/\[DECISION:\s*(.+?)\]/s)?.[1]?.trim();
+                  return d === decisionInMsg;
+                });
+                if (prevDecisionIdx !== -1) {
+                  const realIdx = prevMsgs.length - 1 - prevDecisionIdx;
+                  // Verificar que no hay mensaje de usuario entre ese [DECISION] previo y este mensaje
+                  const hayRespuestaUsuario = messages.slice(realIdx + 1, msgIdx).some((m) => m.rol === 'user');
+                  if (!hayRespuestaUsuario) {
+                    // Suprimir el [DECISION] de este mensaje clonando sin el marcador
+                    const msgSinDecision = {
+                      ...msg,
+                      contenido: { ...(msg.contenido as any), text: msgText.replace(/\[DECISION:[\s\S]*?\]/g, '').trim() },
+                    };
+                    return <MessageBubble key={msg.id} message={msgSinDecision} onSendMessage={onSendMessage} onProcesando={onProcesando}
+                      yaConfirmadoSO={laterHasMarker('[SO_CREADA]')}
+                      yaConfirmadoPO={laterHasMarker('[PO_CREADO]')}
+                      yaConfirmadoPago={laterHasMarker('[PAGO_REGISTRADO]')}
+                      yaConfirmadoRecepcion={laterHasMarker('[PO_RECIBIDO]')}
+                      yaConfirmadoCierre={laterHasMarker('[SO_CERRADA_ETAPA4]')}
+                      yaConfirmadoAlegraElegir={laterHasMarker('[ALEGRA_BORRADOR]')}
+                      yaConfirmadoAlegraBorrador={laterHasMarker('[ALEGRA_CREADA]')}
+                      yaConfirmadoReceivingCotejo={laterHasMarker('[RECEIVING_ESTADO]') || laterHasMarker('[RECEIVING_RECEPCION]')}
+                      yaConfirmadoReceivingPendiente={laterHasMarker('[RECEIVING_CONFIRMADO]')}
+                      yaConfirmadoReceivingRecepcion={laterHasMarker('[RECEIVING_CONFIRMADO]')}
+                      yaConfirmadoShippingCotejo={laterHasMarker('[SHIPPING_FORM]') || laterHasMarker('[SHIPPING_ENVIADO]')}
+                      yaConfirmadoShippingForm={laterHasMarker('[SHIPPING_CREADO]')} />;
+                  }
+                }
+              }
+            }
+
             return <MessageBubble key={msg.id} message={msg} onSendMessage={onSendMessage} onProcesando={onProcesando}
               yaConfirmadoSO={laterHasMarker('[SO_CREADA]')}
               yaConfirmadoPO={laterHasMarker('[PO_CREADO]')}
